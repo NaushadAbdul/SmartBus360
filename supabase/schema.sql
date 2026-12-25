@@ -171,6 +171,7 @@ ON CONFLICT (key) DO NOTHING;
 
 INSERT INTO public.departments (code, name) VALUES
   ('CSE', 'Computer Science & Engineering'),
+  ('CSM', 'Computer Science & Engineering - AIML'),
   ('ECE', 'Electronics & Communication Engineering'),
   ('EEE', 'Electrical & Electronics Engineering'),
   ('ME', 'Mechanical Engineering'),

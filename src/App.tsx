@@ -105,8 +105,17 @@ export default function App() {
         return;
       }
       if (!meRes.ok) {
-        const json = await meRes.json().catch(() => ({}));
-        throw new Error(json.error || 'Failed to verify session.');
+        const rawText = await meRes.text().catch(() => '');
+        let serverError = '';
+        try {
+          const parsed = JSON.parse(rawText) as { error?: string };
+          serverError = parsed.error || '';
+        } catch {
+          serverError = '';
+        }
+        throw new Error(
+          serverError || `Failed to verify session (HTTP ${meRes.status}). Check Vercel function logs and DATABASE_URL.`,
+        );
       }
       const meJson = (await meRes.json()) as { profile: AppProfile };
       setProfile(meJson.profile);

@@ -219,17 +219,26 @@ export const requireAuth = async (
     return;
   }
 
+  let decoded;
   try {
-    const decoded = await adminAuth.verifyIdToken(token);
-    const email = decoded.email;
-    if (!email) {
-      res.status(401).json({ error: 'Signed-in account has no verified email address.' });
-      return;
-    }
-    req.firebaseUid = decoded.uid;
-    req.firebaseEmail = email.toLowerCase();
-    req.firebaseName = (decoded.name as string | undefined) || email.split('@')[0];
+    decoded = await adminAuth.verifyIdToken(token);
+  } catch (err) {
+    console.error('Auth token verification error:', err);
+    res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+    return;
+  }
 
+  const email = decoded.email;
+  if (!email) {
+    res.status(401).json({ error: 'Signed-in account has no verified email address.' });
+    return;
+  }
+
+  req.firebaseUid = decoded.uid;
+  req.firebaseEmail = email.toLowerCase();
+  req.firebaseName = (decoded.name as string | undefined) || email.split('@')[0];
+
+  try {
     const profile = await resolveOrLinkProfile(
       decoded.uid,
       email,
@@ -261,8 +270,17 @@ export const requireAuth = async (
     req.authProfile = profile;
     next();
   } catch (err) {
-    console.error('Auth verification error:', err);
-    res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+    const code = (err as { code?: string; cause?: { code?: string } })?.code
+      ?? (err as { cause?: { code?: string } })?.cause?.code
+      ?? '';
+    console.error('Auth database lookup error:', err);
+    const hint =
+      code === '42P01'
+        ? 'Database tables are missing. Run supabase/schema.sql in Supabase SQL Editor.'
+        : code === '28P01'
+          ? 'Database authentication failed. Check the password in DATABASE_URL.'
+          : 'Unable to reach the database. Check DATABASE_URL in environment variables.';
+    res.status(503).json({ error: hint });
   }
 };
 
