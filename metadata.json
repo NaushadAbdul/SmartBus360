@@ -1,0 +1,6 @@
+{
+  "name": "CampusRoll — Smart College Barcode Attendance",
+  "description": "Smart college barcode-based automated attendance management system with mobile camera scanning, automatic Code 128 barcode generation, student ID cards, and digital annual attendance registers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
