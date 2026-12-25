@@ -1,9 +1,48 @@
-import { useState } from 'react';
-import { ArrowLeft, Ban, KeyRound, Link2, LogOut, UserPlus } from 'lucide-react';
-import { auth, authFetch, logOut, resetPassword, signInWithGoogle } from '../lib/firebase';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Ban, Copy, ExternalLink, KeyRound, Link2, LogOut, UserPlus } from 'lucide-react';
+import {
+  auth,
+  authFetch,
+  checkRedirectSignInResult,
+  isInAppBrowser,
+  isTopLevelWindow,
+  logOut,
+  resetPassword,
+  signInWithGoogle,
+  signInWithGoogleRedirect,
+} from '../lib/firebase';
 import { COLLEGE_CREST_URL } from '../lib/exports';
 
 const HERO_IMAGE_URL = '/src/assets/images/campus_architecture_hero_1798174860175.jpg';
+
+function formatGoogleAuthError(err: unknown): string {
+  const code = (err as { code?: string })?.code ?? '';
+  const hostname = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return `Domain "${hostname}" is not authorized for Google Sign-In. Add "${hostname}" in Firebase Console → Authentication → Settings → Authorized domains, or open the app using the authorized preview URL.`;
+    case 'auth/popup-closed-by-user':
+      return 'Sign-in popup was closed before completing login. On mobile, try "Use redirect sign-in" below.';
+    case 'auth/cancelled-popup-request':
+      return 'Previous sign-in request was cancelled. Please tap Continue with Google once.';
+    case 'auth/popup-blocked':
+      return 'Popup blocked by mobile browser. Tap "Use redirect sign-in" below or allow popups.';
+    case 'auth/web-storage-unsupported':
+      return 'Browser storage is blocked. Turn off Private/Incognito mode or allow cookies and try again.';
+    case 'auth/operation-not-supported-in-this-environment':
+      return 'Sign-in is not supported inside this browser view. Open this link directly in Chrome or Safari.';
+    case 'auth/operation-not-allowed':
+      return 'Google Sign-In is disabled in Firebase Authentication settings.';
+    case 'auth/network-request-failed':
+      return 'Network error contacting Google Sign-In. Check your connection and try again.';
+    case 'auth/invalid-api-key':
+      return 'Firebase configuration API key is invalid or restricted for this domain.';
+    default:
+      return code
+        ? `Unable to sign in with Google (${code}). Please try again.`
+        : 'Unable to sign in with Google. Please try again.';
+  }
+}
 
 interface PublicDept {
   id: string;
@@ -58,8 +97,12 @@ export function AuthScreen({
 }: AuthScreenProps) {
   const [signingIn, setSigningIn] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
   const [resetStatus, setResetStatus] = useState<string | null>(null);
+
+  const inAppBrowser = isInAppBrowser();
+  const canUseRedirect = isTopLevelWindow();
 
   // Institutional @amritasai.org.in onboarding state
   const [studentTab, setStudentTab] = useState<'register' | 'link'>('register');
@@ -82,23 +125,57 @@ export function AuthScreen({
     unauthorizedCode === 'STUDENT_NEEDS_REGISTRATION' ||
     Boolean(unauthorizedEmail && unauthorizedEmail.toLowerCase().endsWith('@amritasai.org.in'));
 
+  useEffect(() => {
+    let active = true;
+    checkRedirectSignInResult()
+      .then((res) => {
+        if (active && res?.user) {
+          onAuthSuccess?.();
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setLocalError(formatGoogleAuthError(err));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [onAuthSuccess]);
+
   const handleGoogleLogin = async () => {
     setSigningIn(true);
     setLocalError(null);
     try {
-      await signInWithGoogle();
-      onAuthSuccess?.();
-    } catch (err: unknown) {
-      const code = (err as { code?: string })?.code ?? '';
-      if (code === 'auth/popup-closed-by-user') {
-        setLocalError('Sign-in popup was closed before completing login.');
-      } else if (code === 'auth/popup-blocked') {
-        setLocalError('Popup blocked by browser. Please allow popups for this site and try again.');
-      } else {
-        setLocalError('Unable to sign in with Google. Please try again.');
+      const result = await signInWithGoogle();
+      if (result) {
+        onAuthSuccess?.();
       }
+    } catch (err: unknown) {
+      setLocalError(formatGoogleAuthError(err));
     } finally {
       setSigningIn(false);
+    }
+  };
+
+  const handleGoogleRedirectLogin = async () => {
+    setSigningIn(true);
+    setLocalError(null);
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err: unknown) {
+      setLocalError(formatGoogleAuthError(err));
+      setSigningIn(false);
+    }
+  };
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedUrl(true);
+      setTimeout(() => setCopiedUrl(false), 2000);
+    } catch {
+      // ignore clipboard errors on restricted views
     }
   };
 
@@ -179,7 +256,7 @@ export function AuthScreen({
   const displayedError = localError || errorMessage;
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] grid grid-cols-1 lg:grid-cols-12 items-stretch">
+    <div className="min-h-[100dvh] bg-[#F8FAFC] grid grid-cols-1 lg:grid-cols-12 items-stretch">
       {/* Left Institutional Visual Panel */}
       <div className="hidden lg:block lg:col-span-6 relative overflow-hidden bg-[#0F2342]">
         <img
@@ -504,9 +581,28 @@ export function AuthScreen({
                 </p>
               </div>
 
+              {inAppBrowser && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-md text-xs text-amber-900 space-y-2">
+                  <div className="flex items-start gap-2">
+                    <ExternalLink className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                    <p className="leading-relaxed">
+                      Google Sign-In is blocked inside in-app browsers (WhatsApp, Instagram, etc.). Tap the menu and choose <strong>Open in Chrome / Safari</strong>.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyLink()}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold bg-white border border-amber-300 rounded text-amber-900 hover:bg-amber-100 cursor-pointer"
+                  >
+                    <Copy className="w-3 h-3" />
+                    {copiedUrl ? 'Link Copied' : 'Copy Link'}
+                  </button>
+                </div>
+              )}
+
               {displayedError && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-md text-xs text-red-800">
-                  {displayedError}
+                <div className="p-3 bg-red-50 border border-red-200 rounded-md text-xs text-red-800 space-y-2">
+                  <p>{displayedError}</p>
                 </div>
               )}
 
@@ -536,6 +632,17 @@ export function AuthScreen({
                 </svg>
                 {signingIn ? 'Signing in...' : 'Continue with Google'}
               </button>
+
+              {canUseRedirect && displayedError && (
+                <button
+                  type="button"
+                  onClick={() => void handleGoogleRedirectLogin()}
+                  disabled={signingIn}
+                  className="w-full px-4 py-2.5 text-xs font-semibold text-[#0F2342] bg-slate-50 border border-slate-300 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  Use redirect sign-in instead (recommended on mobile)
+                </button>
+              )}
 
               <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
                 <span>Amrita Sai @amritasai.org.in portal</span>
